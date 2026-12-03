@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="hy">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Գաղտնի Ձմեռ պապ</title>
+<style>
+  :root { --pine:#12302a; --snow:#f6f5f0; --berry:#b0243c; --brass:#d8a64a; --ink:#1d2623; --mute:#6c7b76; --line:#d9ddd6;
+          --serif:"Iowan Old Style",Palatino,Georgia,Sylfaen,serif; --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--pine); color:var(--ink); font:17px/1.45 var(--sans); padding:20px 16px 40px; display:flex; justify-content:center; min-height:100vh; }
+  main { width:100%; max-width:460px; }
+  h1 { font:700 34px/1.1 var(--serif); margin:12px 0 6px; color:var(--snow); }
+  .sub { color:#b9cbc4; margin:0 0 22px; }
+  .card { background:var(--snow); border-radius:14px; padding:20px; margin-bottom:14px; }
+  .card h2 { font:700 24px var(--serif); margin:0 0 8px; }
+  .card p { margin:0 0 14px; }
+  .hint { color:var(--mute); font-size:15px; }
+  label { display:block; font-weight:600; margin:14px 0 6px; }
+  textarea,input { width:100%; font:inherit; padding:12px; border:1.5px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
+  textarea { min-height:150px; resize:vertical; }
+  :focus-visible { outline:3px solid var(--brass); outline-offset:2px; }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:13px 16px; cursor:pointer; width:100%; margin-top:10px; background:var(--berry); color:#fff; }
+  button.secondary { background:transparent; color:var(--ink); border:1.5px solid var(--line); }
+  button.danger { background:#fff; color:var(--berry); border:1.5px solid var(--berry); }
+  button[disabled] { opacity:.6; cursor:not-allowed; }
+  .names { list-style:none; padding:0; margin:0; }
+  .names li { margin:0 0 8px; }
+  .name-btn { margin:0; display:flex; justify-content:space-between; align-items:center; background:#fff; color:var(--ink); border:1.5px solid var(--line); text-align:left; }
+  .name-btn[disabled] { background:transparent; color:var(--mute); border-style:dashed; text-decoration:line-through; opacity:1; }
+  .tag { font-size:14px; text-decoration:none; display:inline-block; }
+  .error { color:var(--berry); font-weight:600; margin:10px 0 0; min-height:1.2em; }
+  .linkish { background:none; color:#b9cbc4; width:auto; margin:18px auto 0; display:block; text-decoration:underline; }
+  .progress { color:#b9cbc4; margin:-10px 0 18px; font-size:15px; }
+  .tagcard { background:var(--snow); border-radius:6px 6px 14px 14px; padding:34px 20px 26px; text-align:center; margin-top:18px; border-top:6px solid var(--brass); animation:pop .35s ease-out; }
+  .tagcard .to { color:var(--mute); margin:0; }
+  .tagcard .big { font:700 40px/1.1 var(--serif); margin:8px 0 18px; color:var(--berry); overflow-wrap:anywhere; }
+  @keyframes pop { from { transform:scale(.94); opacity:0; } to { transform:none; opacity:1; } }
+  @media (prefers-reduced-motion:reduce) { .tagcard { animation:none; } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+(function () {
+  "use strict";
+  var app = document.getElementById("app");
+  var S = null, O = null, code = "", pin = "", who = null, shown = null, note = "", view = "loading";
+
+  function api(b) {
+    return fetch("/api", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) })
+      .then(function (r) { return r.json(); })
+      .catch(function () { return { error: "Կապ չկա։ Ստուգեք ինտերնետը և փորձեք նորից։" }; });
+  }
+  function el(tag, a, kids) {
+    var e = document.createElement(tag);
+    for (var k in a || {}) {
+      if (k === "text") e.textContent = a[k];
+      else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), a[k]);
+      else if (a[k] !== false) e.setAttribute(k, a[k]);
+    }
+    (kids || []).forEach(function (c) { e.appendChild(c); });
+    return e;
+  }
+  function mount(nodes) { app.textContent = ""; nodes.forEach(function (n) { app.appendChild(n); }); window.scrollTo(0, 0); }
+  function head(sub) { return [el("h1", { text: "Գաղտնի Ձմեռ պապ" }), el("p", { class: "sub", text: sub })]; }
+  function pw(id) { return el("input", { type: "password", inputmode: "numeric", maxlength: "8", autocomplete: "off", id: id }); }
+  function back() { who = null; shown = null; note = ""; view = "home"; refresh(); }
+
+  function refresh(silent) {
+    return api({ action: "status", code: code }).then(function (r) {
+      if (silent && JSON.stringify(r) === JSON.stringify(S)) return;
+      S = r;
+      if (r.error && !r.configured && !r.codeRequired) { note = r.error; view = "error"; }
+      else if (!r.configured) view = "setup";
+      else if (!r.names) { note = r.error || ""; view = "code"; }
+      else if (view === "loading" || view === "code" || view === "setup") view = "home";
+      render();
+    });
+  }
+  function render() {
+    ({ loading: vLoading, error: vError, code: vCode, setup: vSetup, home: vHome, confirm: vConfirm,
+       safe: vSafe, reveal: vReveal, orgLogin: vOrgLogin, org: vOrg }[view] || vLoading)();
+  }
+  function vLoading() { mount(head("Բեռնվում է...")); }
+  function vError() {
+    mount(head("Ինչ-որ բան սխալ ընթացավ").concat([el("div", { class: "card" }, [
+      el("p", { text: note }), el("button", { text: "Փորձել նորից", onclick: function () { view = "loading"; refresh(); } })])]));
+  }
+
+  function vCode() {
+    var c = el("input", { type: "text", autocomplete: "off", id: "c" });
+    var err = el("p", { class: "error", role: "alert", text: note });
+    function go() { code = c.value.trim(); refresh(); }
+    c.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+    mount(head("Մուտքագրեք ձեզ տրված միջոցառման կոդը։").concat([el("div", { class: "card" }, [
+      el("label", { for: "c", text: "Միջոցառման կոդ" }), c, el("button", { text: "Շարունակել", onclick: go }), err])]));
+  }
+
+  function vSetup() {
+    var names = el("textarea", { id: "n", placeholder: "Աննա\nԳոռ\nՄարիամ\n..." });
+    var p1 = pw("p1"), p2 = pw("p2"), c = el("input", { type: "text", autocomplete: "off", id: "c" });
+    var err = el("p", { class: "error", role: "alert", text: note });
+    var btn = el("button", { text: "Պահպանել և սկսել", onclick: function () {
+      var list = names.value.split(/\n|,/).map(function (s) { return s.trim(); }).filter(Boolean);
+      if (p1.value !== p2.value) { err.textContent = "Երկու PIN-երը չեն համընկնում։"; return; }
+      if (!confirm("Պահպանել " + list.length + " անուն? Պահպանելուց հետո ցուցակը հնարավոր չէ փոխել։")) return;
+      btn.disabled = true;
+      api({ action: "setup", names: list, pin: p1.value, code: c.value }).then(function (r) {
+        if (r.error) { err.textContent = r.error; btn.disabled = false; return; }
+        code = c.value.trim(); note = ""; view = "loading"; refresh();
+      });
+    } });
+    mount(head("Կազմակերպեք վիճակահանությունը մեկ անգամ։ Պահպանելուց հետո ցուցակը կփակվի։").concat([el("div", { class: "card" }, [
+      el("h2", { text: "Մասնակիցներ" }),
+      el("label", { for: "n", text: "Մեկ անուն՝ մեկ տողում" }), names,
+      el("label", { for: "p1", text: "Կազմակերպչի PIN (4-ից 8 թվանշան)" }), p1,
+      el("label", { for: "p2", text: "Կրկնեք PIN-ը" }), p2,
+      el("label", { for: "c", text: "Միջոցառման կոդ (ըստ ցանկության)" }), c,
+      el("p", { class: "hint", text: "Եթե կոդ սահմանեք, բոլորը պետք է այն մուտքագրեն՝ անունները տեսնելուց առաջ։ Կիսվեք դրանով միայն մասնակիցների հետ։" }),
+      btn, err])]));
+  }
+
+  function vHome() {
+    var drawn = {}; S.drawn.forEach(function (n) { drawn[n] = 1; });
+    var left = S.names.length - S.drawn.length;
+    var items = S.names.map(function (n) {
+      return el("li", null, [el("button", { class: "name-btn", disabled: drawn[n] ? "" : false,
+        onclick: function () { who = n; view = "confirm"; render(); } },
+        [el("span", { text: n }), el("span", { class: "tag", text: drawn[n] ? "Արդեն հանել է" : "" })])]);
+    });
+    mount(head("Սեղմեք ձեր անվան վրա՝ իմանալու համար, թե ում եք նվեր տալու։").concat([
+      el("p", { class: "progress", text: left === 0 ? "Բոլորը վիճակ են հանել։" : "Դեռ վիճակ չեն հանել՝ " + left + " հոգի " + S.names.length + "-ից։" }),
+      el("div", { class: "card" }, [el("h2", { text: left === 0 ? "Ամեն ինչ ավարտված է" : "Դուք ո՞վ եք" }), el("ul", { class: "names" }, items)]),
+      el("button", { class: "linkish", text: "Կազմակերպիչ", onclick: function () { note = ""; view = "orgLogin"; render(); } })]));
+  }
+
+  function vConfirm() {
+    mount(head("Համոզվեք, որ սա դուք եք։").concat([el("div", { class: "card" }, [
+      el("h2", { text: "Դուք «" + who + "» եք?" }),
+      el("p", { class: "hint", text: "Վիճակ կարելի է հանել միայն մեկ անգամ։ Ուրիշի անունը ընտրելով՝ դուք կփչացնեք նրա վիճակահանությունը։" }),
+      el("button", { text: "Այո, ես «" + who + "» եմ", onclick: function () { view = "safe"; render(); } }),
+      el("button", { class: "secondary", text: "Ոչ, հետ գնալ", onclick: back })])]));
+  }
+
+  function vSafe() {
+    var btn = el("button", { text: "Այո, անվտանգ է։ Ցույց տալ անունը", onclick: function () {
+      btn.disabled = true;
+      api({ action: "reveal", name: who, code: code }).then(function (r) {
+        if (r.error) { alert(r.error); back(); return; }
+        shown = r.grandchild; view = "reveal"; render();
+      });
+    } });
+    mount(head("Ձեր թոռը պատրաստ է։").concat([el("div", { class: "card" }, [
+      el("h2", { text: "Անվտանգ է բացել?" }),
+      el("p", { text: "Համոզվեք, որ ուրիշը չի տեսնում էկրանը։ Հիշեք անունը՝ մինչև «Ավարտել» սեղմելը։" }),
+      btn, el("button", { class: "secondary", text: "Դեռ ոչ, հետ գնալ", onclick: back })])]));
+  }
+
+  function vReveal() {
+    mount(head("Պահեք գաղտնի։").concat([el("div", { class: "tagcard" }, [
+      el("p", { class: "to", text: who + ", ձեր թոռն է՝" }),
+      el("p", { class: "big", text: shown }),
+      el("button", { text: "Ավարտել", onclick: back })])]));
+  }
+
+  function vOrgLogin() {
+    var p = pw("op"), err = el("p", { class: "error", role: "alert", text: note });
+    function go() {
+      api({ action: "organizer", op: "list", pin: p.value }).then(function (r) {
+        if (r.error) { err.textContent = r.error; return; }
+        pin = p.value; O = r; view = "org"; render();
+      });
+    }
+    p.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+    mount(head("Կազմակերպչի բաժին").concat([el("div", { class: "card" }, [
+      el("h2", { text: "Մուտքագրեք PIN-ը" }), el("label", { for: "op", text: "Կազմակերպչի PIN" }), p,
+      el("button", { text: "Բացել", onclick: go }), el("button", { class: "secondary", text: "Հետ", onclick: back }), err])]));
+    p.focus();
+  }
+
+  function vOrg() {
+    var out = el("p", { class: "hint", role: "status" });
+    var list = O.drawn.length ? el("ul", { class: "names" }, O.drawn.map(function (n) {
+      return el("li", null, [el("button", { class: "name-btn", onclick: function () {
+        api({ action: "organizer", op: "show", pin: pin, name: n }).then(function (r) {
+          out.textContent = r.error ? r.error : "Ձմեռ պապ՝ " + n + "։ Թոռ՝ " + r.grandchild + "։ Տեղեկացրեք միայն Ձմեռ պապին։";
+        });
+      } }, [el("span", { text: n }), el("span", { class: "tag", text: "Ցույց տալ թոռին" })])]);
+    })) : el("p", { class: "hint", text: "Դեռ ոչ ոք վիճակ չի հանել։" });
+    mount(head("Կազմակերպչի բաժին").concat([
+      el("div", { class: "card" }, [el("h2", { text: "Մոռացե՞լ է անունը" }),
+        el("p", { class: "hint", text: "Ընտրեք այն մարդուն, ով վիճակ է հանել և մոռացել է։ Համոզվեք, որ միայն նա է տեսնում էկրանը։" }), list, out]),
+      el("div", { class: "card" }, [el("h2", { text: "Ընթացք" }),
+        el("p", { text: "Վիճակ հանելու է մնացել " + O.left + " հոգի։ Դեռ չտրված թոռներ՝ " + O.notGivenOut + "։" })]),
+      el("div", { class: "card" }, [el("h2", { text: "Սկսել նորից" }),
+        el("p", { class: "hint", text: "Ջնջում է ցուցակը, վիճակահանությունը և PIN-ը բոլորի համար։" }),
+        el("button", { class: "danger", text: "Ջնջել ամեն ինչ", onclick: function () {
+          if (!confirm("Ջնջե՞լ բոլոր անունները և ամբողջ վիճակահանությունը բոլորի համար։ Սա հնարավոր չէ հետ շրջել։")) return;
+          api({ action: "organizer", op: "reset", pin: pin }).then(function (r) {
+            if (r.error) { out.textContent = r.error; return; }
+            pin = ""; O = null; code = ""; view = "loading"; refresh();
+          });
+        } })]),
+      el("button", { class: "linkish", text: "Վերադառնալ վիճակահանությանը", onclick: function () { pin = ""; O = null; back(); } })]));
+  }
+
+  setInterval(function () { if (view === "home") refresh(true); }, 15000);
+  refresh();
+})();
+</script>
+</body>
+</html>
